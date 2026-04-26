@@ -70,3 +70,11 @@ DeepShark/
   - 用于自然语言策略解释
   - 对手动态建模
 - **前端** (规划): Swift + SwiftUI (iOS) / Python tkinter (Mac)
+
+---
+
+## ☕ 支持一下
+
+如果这个项目对你有帮助，可以请我喝杯咖啡：
+
+[![爱发电](https://img.shields.io/badge/爱发电-赞助我-blue?style=flat-square)](https://afdian.com/a/huizai668)

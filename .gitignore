@@ -1,0 +1,20 @@
+# NNUE 权重（大文件，单独下载）
+*.nnue
+
+# pikafish 二进制（平台相关）
+pikafish
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.so
+.venv/
+venv/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 环境
+.env

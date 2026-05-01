@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>中国象棋</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:linear-gradient(135deg,#1a1a2e,#16213e);color:#fff;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:20px}
+h1{margin-bottom:5px;font-size:26px}
+.sub{color:#aaa;font-size:13px;margin-bottom:15px}
+#game{background:#c8a25c;padding:10px 20px 15px 15px;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,0.6)}
+#board{position:relative}
+.piece{position:absolute;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:bold;cursor:pointer;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,0.5);border:2px solid #444;transform:translate(-50%,-50%);user-select:none;transition:transform .1s}
+.piece:hover{transform:translate(-50%,-50%)scale(1.1);z-index:10}
+.piece.red{background:radial-gradient(circle at 35% 35%,#ff6b6b,#cc0000);color:#fff;border-color:#990000}
+.piece.black{background:radial-gradient(circle at 35% 35%,#555,#222);color:#eee;border-color:#111}
+.piece.selected{box-shadow:0 0 0 3px #ffd700,0 0 15px rgba(255,215,0,0.6);z-index:6}
+.move-dot{position:absolute;width:16px;height:16px;border-radius:50%;background:rgba(0,220,80,0.5);z-index:3;cursor:pointer;transform:translate(-50%,-50%)}
+.btn-area{margin-top:12px}
+.btn{padding:10px 30px;border:none;border-radius:8px;font-size:16px;cursor:pointer;background:#e74c3c;color:#fff;margin:0 5px}
+.btn:hover{background:#c0392b}
+#log{margin-top:12px;max-height:150px;overflow-y:auto;width:580px;background:rgba(0,0,0,0.3);border-radius:8px;padding:8px 12px;font-size:13px}
+#status{margin-top:18px;font-size:18px;text-align:center}
+</style>
+</head>
+<body>
+<h1>&#x1F004; 中国象棋 AI</h1>
+<div class="sub">你走 <span id="sideLabel" style="color:#ff6b6b">红方</span> &rarr; AI走 <span id="aiLabel" style="color:#88d">黑方</span></div>
+<div id="game"><div id="board"></div></div>
+<div id="status">.</div>
+<div class="btn-area">
+  <button class="btn" onclick="resetGame()">&#x1F504; 新局</button>
+  <button class="btn" style="background:#555" onclick="switchSide()">&#x1F504; 换边</button>
+</div>
+<div id="log"></div>
+<script>
+// +++++ 棋子和初始局面 +++++
+var CN={R:'车',N:'马',B:'相',A:'仕',K:'帅',C:'炮',P:'兵',r:'車',n:'馬',b:'象',a:'士',k:'将',c:'砲',p:'卒'}
+var INIT=[['r','n','b','a','k','a','b','n','r'],['.','.','.','.','.','.','.','.','.'],['.','c','.','.','.','.','.','c','.'],['p','.','p','.','p','.','p','.','p'],['.','.','.','.','.','.','.','.','.'],['.','.','.','.','.','.','.','.','.'],['P','.','P','.','P','.','P','.','P'],['.','C','.','.','.','.','.','C','.'],['.','.','.','.','.','.','.','.','.'],['R','N','B','A','K','A','B','N','R']]
+
+// +++++ 状态 +++++
+var board=[]; var playerSide='red'; var turn=0; var selected=null; var validMoves=[]; var aiWaiting=false; var lastAiMove=null
+
+// +++++ 规则 +++++
+function copyB(b){var nb=[];for(var r=0;r<10;r++)nb[r]=b[r].slice();return nb}
+function isRed(p){return p===p.toUpperCase()}
+
+function kingsFacing(b){
+  var kr=-1,kc=-1,Kr=-1,Kc=-1
+  for(var r=0;r<10;r++)for(var c=0;c<9;c++){var p=b[r][c];if(p==='k'){kr=r;kc=c}if(p==='K'){Kr=r;Kc=c}}
+  if(kr===-1||Kr===-1)return false
+  if(kc!==Kc)return false
+  for(var r=Math.min(kr,Kr)+1;r<Math.max(kr,Kr);r++)if(b[r][kc]!=='.')return false
+  return true
+}
+
+function genMoves(b,r,c){
+  var p=b[r][c];if(p==='.')return[];var red=isRed(p),m=[],pt=p.toLowerCase(),nr,nc,t
+  if(pt==='r'){for(var d of[[0,1],[0,-1],[1,0],[-1,0]]){nr=r+d[0];nc=c+d[1];while(nr>=0&&nr<10&&nc>=0&&nc<9){t=b[nr][nc];if(t==='.')m.push([nr,nc]);else{if(red!==isRed(t))m.push([nr,nc]);break}nr+=d[0];nc+=d[1]}}}
+  if(pt==='n'){var J=[[2,1,1,0],[2,-1,1,0],[-2,1,-1,0],[-2,-1,-1,0],[1,2,0,1],[1,-2,0,-1],[-1,2,0,1],[-1,-2,0,-1]];for(var d of J){nr=r+d[0];nc=c+d[1];if(nr<0||nr>=10||nc<0||nc>=9)continue;if(b[r+d[2]][c+d[3]]!=='.')continue;t=b[nr][nc];if(t==='.'||red!==isRed(t))m.push([nr,nc])}}
+  if(pt==='b'){var J=[[2,2,1,1],[2,-2,1,-1],[-2,2,-1,1],[-2,-2,-1,-1]];for(var d of J){nr=r+d[0];nc=c+d[1];if(nr<0||nr>=10||nc<0||nc>=9)continue;if(red&&nr<5||!red&&nr>4)continue;if(b[r+d[2]][c+d[3]]!=='.')continue;t=b[nr][nc];if(t==='.'||red!==isRed(t))m.push([nr,nc])}}
+  if(pt==='a'){for(var d of[[1,1],[1,-1],[-1,1],[-1,-1]]){nr=r+d[0];nc=c+d[1];if(nr<0||nr>=10||nc<0||nc>=9)continue;if(red&&(nr<7||nc<3||nc>5))continue;if(!red&&(nr>2||nc<3||nc>5))continue;t=b[nr][nc];if(t==='.'||red!==isRed(t))m.push([nr,nc])}}
+  if(pt==='k'){for(var d of[[0,1],[0,-1],[1,0],[-1,0]]){nr=r+d[0];nc=c+d[1];if(nr<0||nr>=10||nc<0||nc>=9)continue;if(red&&(nr<7||nc<3||nc>5))continue;if(!red&&(nr>2||nc<3||nc>5))continue;t=b[nr][nc];if(t==='.'||red!==isRed(t))m.push([nr,nc])}}
+  if(pt==='c'){for(var d of[[0,1],[0,-1],[1,0],[-1,0]]){nr=r+d[0];nc=c+d[1];var sc=false;while(nr>=0&&nr<10&&nc>=0&&nc<9){t=b[nr][nc];if(!sc){if(t==='.')m.push([nr,nc]);else sc=true}else{if(t!=='.'){if(red!==isRed(t))m.push([nr,nc]);break}}nr+=d[0];nc+=d[1]}}}
+  if(pt==='p'){var fwd=red?-1:1;nr=r+fwd;if(nr>=0&&nr<10){t=b[nr][c];if(t==='.'||red!==isRed(t))m.push([nr,c])}var cross=red?(r<=4):(r>=5);if(cross){for(var dc of[-1,1]){nc=c+dc;if(nc>=0&&nc<9){t=b[r][nc];if(t==='.'||red!==isRed(t))m.push([r,nc])}}}}
+  var du=[];var se=new Set();for(var mv of m){var k=mv[0]*10+mv[1];if(!se.has(k)){se.add(k);du.push(mv)}}return du
+}
+
+function inCheck(b,red){
+  var k=red?'K':'k',kr=-1,kc=-1
+  for(var r=0;r<10;r++)for(var c=0;c<9;c++)if(b[r][c]===k){kr=r;kc=c;break}
+  if(kr===-1)return true
+  for(var r=0;r<10;r++)for(var c=0;c<9;c++){var p=b[r][c];if(p==='.')continue;if(red===isRed(p))continue;var mv=genMoves(b,r,c);for(var m of mv)if(m[0]===kr&&m[1]===kc)return true}
+  return false
+}
+
+function legalMoves(b,r,c){
+  var p=b[r][c];if(p==='.')return[];var red=isRed(p),raw=genMoves(b,r,c),res=[]
+  for(var mv of raw){var nb=copyB(b);nb[mv[0]][mv[1]]=nb[r][c];nb[r][c]='.';if(kingsFacing(nb))continue;if(inCheck(nb,red))continue;res.push(mv)}
+  return res
+}
+
+function hasLegal(b,red){for(var r=0;r<10;r++)for(var c=0;c<9;c++){var p=b[r][c];if(p==='.'||red!==isRed(p))continue;if(legalMoves(b,r,c).length>0)return true}return false}
+
+// +++++ 坐标转换 +++++
+function b2uci(r,c){return String.fromCharCode(97+c)+(9-r)}
+function uci2b(u){return[9-parseInt(u[1]),u.charCodeAt(0)-97]}
+function b2fen(b,rt){var rows=[];for(var r=0;r<10;r++){var row='',dots=0;for(var c=0;c<9;c++){var cell=b[r][c];if(cell==='.')dots++;else{if(dots){row+=dots;dots=0}row+=cell}}if(dots)row+=dots;rows.push(row)}return rows.join('/')+(rt?' w':' b')}
+
+// +++++ 走棋描述 +++++
+function descMove(b,fr,fc,tr,tc){
+  var p=b[fr][fc],name=CN[p]||'?',cols='九八七六五四三二一',act
+  if(fr===tr)act='平'
+  else if(isRed(p)?fr>tr:fr<tr)act='进'
+  else act='退'
+  var eat=b[tr][tc]
+  return name+cols[fc]+act+cols[tc]+(eat!=='.'?'吃'+(CN[eat]||'?'):'')
+}
+
+// +++++ 渲染 +++++
+var CELL=60,OX=30,OY=30
+
+function render(){
+  var bd=document.getElementById('board');bd.innerHTML=''
+  var cv=document.createElement('canvas')
+  cv.width=CELL*8+OX*2;cv.height=CELL*9+OY*2+16
+  var ctx=cv.getContext('2d')
+  ctx.fillStyle='#e8c468';ctx.fillRect(0,0,cv.width,cv.height)
+  ctx.strokeStyle='#5c3d0e';ctx.lineWidth=1.5
+  for(var r=0;r<10;r++){ctx.beginPath();ctx.moveTo(OX,OY+r*CELL);ctx.lineTo(OX+8*CELL,OY+r*CELL);ctx.stroke()}
+  for(var c=0;c<9;c++){ctx.beginPath();ctx.moveTo(OX+c*CELL,OY);ctx.lineTo(OX+c*CELL,OY+4*CELL);ctx.stroke();ctx.beginPath();ctx.moveTo(OX+c*CELL,OY+5*CELL);ctx.lineTo(OX+c*CELL,OY+9*CELL);ctx.stroke()}
+  ctx.lineWidth=1
+  ctx.beginPath();ctx.moveTo(OX+3*CELL,OY);ctx.lineTo(OX+5*CELL,OY+2*CELL);ctx.moveTo(OX+5*CELL,OY);ctx.lineTo(OX+3*CELL,OY+2*CELL);ctx.stroke()
+  ctx.beginPath();ctx.moveTo(OX+3*CELL,OY+7*CELL);ctx.lineTo(OX+5*CELL,OY+9*CELL);ctx.moveTo(OX+5*CELL,OY+7*CELL);ctx.lineTo(OX+3*CELL,OY+9*CELL);ctx.stroke()
+  ctx.fillStyle='#5c3d0e';ctx.font='22px KaiTi,STKaiti,serif';ctx.textAlign='center';ctx.textBaseline='middle'
+  ctx.fillText('楚    河',OX+2*CELL,OY+4.5*CELL);ctx.fillText('漢    界',OX+6*CELL,OY+4.5*CELL)
+  var cc=['九','八','七','六','五','四','三','二','一']
+  ctx.font='12px sans-serif';ctx.textAlign='center';ctx.textBaseline='top'
+  for(var c=0;c<9;c++)ctx.fillText(cc[c],OX+c*CELL,OY+9*CELL+2)
+  ctx.textAlign='right';ctx.textBaseline='middle'
+  for(var r=0;r<10;r++)ctx.fillText(r+1,OX-6,OY+r*CELL)
+  
+  // 高亮AI最后一步
+  if(lastAiMove){var fc=lastAiMove.fc,fr=lastAiMove.fr,tc=lastAiMove.tc,tr=lastAiMove.tr
+    ctx.beginPath();ctx.arc(OX+fc*CELL,OY+fr*CELL,20,0,Math.PI*2);ctx.strokeStyle='#00bfff';ctx.lineWidth=3;ctx.stroke()
+    ctx.beginPath();ctx.arc(OX+tc*CELL,OY+tr*CELL,20,0,Math.PI*2);ctx.strokeStyle='#ff4444';ctx.lineWidth=3;ctx.stroke()
+    ctx.beginPath();ctx.moveTo(OX+fc*CELL,OY+fr*CELL);ctx.lineTo(OX+tc*CELL,OY+tr*CELL);ctx.strokeStyle='rgba(255,255,100,0.4)';ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke();ctx.setLineDash([])
+  }
+  
+  bd.appendChild(cv)
+  
+  // 棋子
+  for(var r=0;r<10;r++)for(var c=0;c<9;c++){
+    var p=board[r][c]
+    if(p==='.')continue
+    var el=document.createElement('div')
+    el.className='piece '+(isRed(p)?'red':'black')
+    el.textContent=CN[p]
+    el.style.left=(OX+c*CELL)+'px';el.style.top=(OY+r*CELL)+'px'
+    if(selected&&selected[0]===r&&selected[1]===c)el.classList.add('selected')
+    if(lastAiMove){
+      if(lastAiMove.fr===r&&lastAiMove.fc===c){el.style.boxShadow='0 0 0 3px #00bfff,0 0 12px rgba(0,191,255,0.7)';el.style.zIndex=6}
+      if(lastAiMove.tr===r&&lastAiMove.tc===c){el.style.boxShadow='0 0 0 3px #ff4444,0 0 15px rgba(68,68,68,0.7)';el.style.zIndex=6}
+    }
+    el.onclick=function(rr,cc){return function(e){e.stopPropagation();clickPiece(rr,cc)}}(r,c)
+    bd.appendChild(el)
+  }
+  
+  // 走棋提示
+  var pRed=(playerSide==='red'),pTurn=pRed?0:1
+  if(selected&&turn===pTurn&&!aiWaiting){
+    for(var mv of validMoves){
+      if(board[mv[0]][mv[1]]!=='.')continue
+      var dot=document.createElement('div')
+      dot.className='move-dot'
+      dot.style.left=(OX+mv[1]*CELL)+'px';dot.style.top=(OY+mv[0]*CELL)+'px'
+      dot.onclick=function(rr,cc){return function(e){e.stopPropagation();clickPiece(-1,-1,rr,cc)}}(mv[0],mv[1])
+      bd.appendChild(dot)
+    }
+  }
+}
+
+// +++++ 交互 +++++
+function clickPiece(r,c,mr,mc){
+  if(aiWaiting||turn===2)return
+  var pRed=(playerSide==='red'),pTurn=pRed?0:1
+  if(turn!==pTurn)return
+  
+  if(mr!==void 0){
+    if(!selected)return
+    if(!validMoves.some(function(m){return m[0]===mr&&m[1]===mc}))return
+    doMove(selected[0],selected[1],mr,mc)
+    return
+  }
+  
+  var p=board[r][c]
+  if(selected&&selected[0]===r&&selected[1]===c){selected=null;validMoves=[];render();return}
+  if(selected&&validMoves.some(function(m){return m[0]===r&&m[1]===c})){doMove(selected[0],selected[1],r,c);return}
+  if(p==='.'||isRed(p)!==pRed)return
+  selected=[r,c];validMoves=legalMoves(board,r,c);render()
+}
+
+function doMove(fr,fc,tr,tc){
+  var p=board[fr][fc],movingRed=isRed(p),desc=descMove(board,fr,fc,tr,tc)
+  board[tr][tc]=board[fr][fc];board[fr][fc]='.'
+  selected=null;validMoves=[];turn=movingRed?1:0
+  addLog((movingRed?'R ':'B ')+desc,movingRed?'red':'black')
+  render()
+  if(checkEnd(!isRed(p)))return
+  aiWaiting=true;document.getElementById('status').innerHTML='X AI thinking...'
+  setTimeout(function(){callAI()},100)
+}
+
+function checkEnd(aiRed){
+  if(!hasLegal(board,aiRed)){turn=2;addLog('You win!','win');document.getElementById('status').innerHTML='You win!';render();return true}
+  return false
+}
+function checkAIEnd(){
+  if(turn===2)return true
+  var pr=(playerSide==='red')
+  if(!hasLegal(board,pr)){turn=2;addLog('AI wins!','lose');document.getElementById('status').innerHTML='AI wins!';render();return true}
+  return false
+}
+
+// +++++ AI调用 +++++
+async function callAI(){
+  if(!aiWaiting)return
+  var pr=(playerSide==='red'),aiR=!pr
+  var exp=aiR?0:1
+  if(turn!==exp){aiWaiting=false;return}
+  
+  var fen=b2fen(board,aiR)
+  try{
+    var resp=await fetch('http://localhost:8101/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen:fen})})
+    var data=await resp.json()
+    var best=data.best||''
+    if(best&&best.length>=4){
+      var fr=uci2b(best.slice(0,2))[0],fc=uci2b(best.slice(0,2))[1],tr=uci2b(best.slice(2,4))[0],tc=uci2b(best.slice(2,4))[1]
+      if(fr>=0&&fr<10&&fc>=0&&fc<9&&tr>=0&&tr<10&&tc>=0&&tc<9){
+        var p=board[fr][fc]
+        // 校验：AI只能走AI自己的棋子
+        if(p==='.'||isRed(p)!==aiR){
+          console.log('AI invalid piece at',fr,fc)
+          // 重试
+          turn=exp;aiWaiting=true
+          setTimeout(function(){callAI()},200)
+          return
+        }
+        // 校验：走法是否合法
+        var aiMoves=legalMoves(board,fr,fc)
+        var valid=false
+        for(var mv of aiMoves){if(mv[0]===tr&&mv[1]===tc){valid=true;break}}
+        if(!valid){
+          console.log('AI illegal move:',best)
+          turn=exp;aiWaiting=true
+          setTimeout(function(){callAI()},200)
+          return
+        }
+        var aiR2=isRed(p),desc=descMove(board,fr,fc,tr,tc)
+        lastAiMove={fr:fr,fc:fc,tr:tr,tc:tc}
+        board[tr][tc]=board[fr][fc];board[fr][fc]='.'
+        turn=pr?0:1;aiWaiting=false
+        addLog((aiR2?'R ':'B ')+desc,aiR2?'red':'black')
+        render()
+        if(checkAIEnd())return
+        setTimeout(function(){lastAiMove=null;render()},1500)
+        document.getElementById('status').innerHTML='Your turn'
+        return
+      }
+    }
+    turn=pr?0:1;aiWaiting=false;render()
+  }catch(e){
+    turn=pr?0:1;aiWaiting=false;render()
+    addLog('AI Error: '+e.message,'black')
+  }
+}
+
+// +++++ 日志 +++++
+function addLog(msg,cls){
+  var el=document.createElement('div');el.className='log-entry '+(cls||'');el.textContent=msg
+  document.getElementById('log').appendChild(el);document.getElementById('log').scrollTop=document.getElementById('log').scrollHeight
+}
+
+// +++++ 切换/重置 +++++
+function switchSide(){
+  playerSide=(playerSide==='red')?'black':'red'
+  document.getElementById('sideLabel').textContent=playerSide==='red'?'红方':'黑方'
+  document.getElementById('sideLabel').style.color=playerSide==='red'?'#ff6b6b':'#88d'
+  document.getElementById('aiLabel').textContent=playerSide==='red'?'黑方':'红方'
+  document.getElementById('aiLabel').style.color=playerSide==='red'?'#88d':'#ff6b6b'
+  resetGame()
+}
+
+function resetGame(){
+  board=copyB(INIT);turn=0;selected=null;validMoves=[];aiWaiting=false;lastAiMove=null
+  document.getElementById('log').innerHTML=''
+  var pr=(playerSide==='red')
+  if(pr){
+    document.getElementById('status').innerHTML='Your turn (Red)'
+  }else{
+    document.getElementById('status').innerHTML='AI thinking first...'
+    aiWaiting=true
+    setTimeout(function(){callAI()},500)
+  }
+  render()
+}
+
+// +++++ 启动 +++++
+resetGame()
+</script>
+</body>
+</html>
